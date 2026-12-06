@@ -11,7 +11,7 @@ from transformers import (
     Trainer,
     DataCollatorForSeq2Seq,
 )
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training, PeftModel
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SPLIT_DIR = BASE_DIR / "data" / "train_val_test"
@@ -42,7 +42,7 @@ def load_quantized_model_and_tokenizer(model_name: str):
         bnb_4bit_use_double_quant=True,
     )
 
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    tokenizer = AutoTokenizer.from_pretrained(model_name, padding_side="left")
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -54,45 +54,50 @@ def load_quantized_model_and_tokenizer(model_name: str):
     return model, tokenizer
 
 
-def generate_predictions(model, tokenizer, test_records: list, condition_label: str) -> list:
-    """Run deterministic inference on the held-out test set."""
+def generate_predictions(model, tokenizer, test_records: list, condition_label: str, batch_size: int = 8) -> list:
+    """Run fast batched deterministic inference on the held-out test set."""
     model.eval()
     predictions = []
 
-    for rec in test_records:
-        # Use only system + user messages for inference
-        prompt_messages = [m for m in rec["messages"] if m["role"] in ("system", "user")]
-        prompt_text = tokenizer.apply_chat_template(
-            prompt_messages, tokenize=False, add_generation_prompt=True
-        )
-        inputs = tokenizer(prompt_text, return_tensors="pt").to(model.device)
+    for start_idx in range(0, len(test_records), batch_size):
+        batch = test_records[start_idx : start_idx + batch_size]
+        prompts = []
+        for rec in batch:
+            prompt_messages = [m for m in rec["messages"] if m["role"] in ("system", "user")]
+            prompts.append(
+                tokenizer.apply_chat_template(
+                    prompt_messages, tokenize=False, add_generation_prompt=True
+                )
+            )
+
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
+        prompt_len = inputs["input_ids"].shape[1]
 
         with torch.no_grad():
             outputs = model.generate(
                 **inputs,
-                max_new_tokens=180,
-                do_sample=False,  # Deterministic decoding per Section 10.4
+                max_new_tokens=80,
+                do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
             )
 
-        generated_ids = outputs[0][inputs["input_ids"].shape[1]:]
-        response_text = tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
-
-        predictions.append({
-            "id": rec["id"],
-            "topic": rec["topic"],
-            "evidence_sufficient": rec["evidence_sufficient"],
-            "question": rec["question"],
-            "evidence": rec["evidence"],
-            "reference_answer": rec["reference_answer"],
-            "condition": condition_label,
-            "model_answer": response_text,
-        })
+        for rec, out_ids in zip(batch, outputs):
+            response_text = tokenizer.decode(out_ids[prompt_len:], skip_special_tokens=True).strip()
+            predictions.append({
+                "id": rec["id"],
+                "topic": rec["topic"],
+                "evidence_sufficient": rec["evidence_sufficient"],
+                "question": rec["question"],
+                "evidence": rec["evidence"],
+                "reference_answer": rec["reference_answer"],
+                "condition": condition_label,
+                "model_answer": response_text,
+            })
 
     return predictions
 
 
-def tokenize_for_sft(records: list, tokenizer, max_length: int = 512) -> Dataset:
+def tokenize_for_sft(records: list, tokenizer, max_length: int = 384) -> Dataset:
     """Tokenize full chat conversations and mask prompt tokens so loss is computed only on answers."""
     processed = []
     for rec in records:
@@ -122,10 +127,10 @@ def tokenize_for_sft(records: list, tokenizer, max_length: int = 512) -> Dataset
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Baseline & QLoRA Fine-Tuning for Pashto QA")
+    parser = argparse.ArgumentParser(description="Fast Baseline & QLoRA Fine-Tuning for Pashto QA")
     parser.add_argument("--model_name", type=str, default="Qwen/Qwen2.5-3B-Instruct")
-    parser.add_argument("--epochs", type=int, default=3)
-    parser.add_argument("--batch_size", type=int, default=2)
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--batch_size", type=int, default=4)
     parser.add_argument("--lr", type=float, default=2e-4)
     args = parser.parse_args()
 
@@ -155,6 +160,7 @@ def main():
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
 
+    tokenizer.padding_side = "right"
     train_ds = tokenize_for_sft(train_records, tokenizer)
     val_ds = tokenize_for_sft(val_records, tokenizer)
 
@@ -163,13 +169,12 @@ def main():
         num_train_epochs=args.epochs,
         per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=args.batch_size,
-        gradient_accumulation_steps=4,
+        gradient_accumulation_steps=2,
         learning_rate=args.lr,
         fp16=True,
-        logging_steps=5,
+        logging_steps=10,
         eval_strategy="epoch",
-        save_strategy="epoch",
-        load_best_model_at_end=True,
+        save_strategy="no",
         report_to="none",
         seed=42,
     )
@@ -182,15 +187,15 @@ def main():
         data_collator=DataCollatorForSeq2Seq(tokenizer=tokenizer, pad_to_multiple_of=8),
     )
 
-    print("Starting Condition B (QLoRA Fine-Tuning)...")
+    print(f"Starting Condition B (QLoRA Fine-Tuning for {args.epochs} epoch)...")
     trainer.train()
 
-    # Save LoRA adapter and tokenizer
     model.save_pretrained(str(MODEL_OUT_DIR))
     tokenizer.save_pretrained(str(MODEL_OUT_DIR))
     print(f"Saved fine-tuned adapter -> {MODEL_OUT_DIR}")
 
     # 3. Condition B: Fine-tuned evaluation on the exact same test set
+    tokenizer.padding_side = "left"
     print("Running Condition B (Fine-Tuned Model) on test set...")
     ft_preds = generate_predictions(model, tokenizer, test_records, condition_label="finetuned")
     save_jsonl(ft_preds, RESULTS_DIR / "finetuned_predictions.jsonl")
