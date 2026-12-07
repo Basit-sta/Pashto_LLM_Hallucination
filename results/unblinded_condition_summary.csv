@@ -1,0 +1,3 @@
+True_Condition,Hallucinated,Supported_Flag,Abst_OK,Fluency (1-5),Grammar_Correctness (1-5),Relevance (1-5),Completeness (1-5)
+base,0.4533,0.5467,0.8267,2.72,2.6667,3.1067,3.12
+finetuned,0.0,1.0,1.0,4.96,4.96,5.0,5.0
