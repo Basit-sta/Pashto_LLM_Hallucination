@@ -1,0 +1,11 @@
+Topic,True_Condition,Hallucinated,Abst_OK,Fluency (1-5),Grammar_Correctness (1-5),Relevance (1-5),Completeness (1-5)
+Culture,base,0.467,0.8,2.6,2.467,3.267,3.067
+Culture,finetuned,0.0,1.0,5.0,5.0,5.0,5.0
+Geography,base,0.467,0.8,2.8,2.8,3.067,3.133
+Geography,finetuned,0.0,1.0,5.0,5.0,5.0,5.0
+History,base,0.4,0.867,2.533,2.533,3.267,3.333
+History,finetuned,0.0,1.0,4.933,4.933,5.0,5.0
+Public Information,base,0.467,0.867,3.133,3.133,3.0,3.133
+Public Information,finetuned,0.0,1.0,5.0,5.0,5.0,5.0
+Science,base,0.467,0.8,2.533,2.4,2.933,2.933
+Science,finetuned,0.0,1.0,4.867,4.867,5.0,5.0
