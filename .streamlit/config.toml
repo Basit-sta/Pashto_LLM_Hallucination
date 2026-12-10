@@ -1,0 +1,9 @@
+[theme]
+base = "light"
+primaryColor = "#146558"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF5F2"
+textColor = "#172D32"
+borderColor = "#CFDCD8"
+headingFont = "serif"
+showWidgetBorder = true
