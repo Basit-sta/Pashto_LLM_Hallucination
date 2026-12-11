@@ -27,7 +27,11 @@ py -3 -m pip install -r requirements-demo.txt
 py -3 -m streamlit run streamlit_app.py
 ```
 
-Open the local URL printed by Streamlit. Start with the Wakhan Corridor passage, ask the
-class whether it gives a distance, then reveal the saved model answers. The human heart
-example shows how the models responded when the passage did contain the answer.
+Open the local URL printed by Streamlit. In **Defense overview**, introduce the problem
+and hover over a question in the paired-results chart to see how its rating changed.
+In **Classroom demo**, start with the Wakhan Corridor passage, ask the class to choose
+Answer or Abstain, and reveal the saved responses. The human heart example demonstrates
+answering with evidence. Counting schools illustrates a grading limitation.
+Use **Pilot results** to compare factual support, abstention, writing quality, or errors
+by subject. Each chart includes the underlying values and question counts.
 The demo reads `results/annotated_human_evaluation.xlsx` and runs without a GPU.
